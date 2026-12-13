@@ -1,0 +1,50 @@
+<launch>
+    <!-- Headless copy of unitree_guide/launch/gazeboSim.launch: gzserver only,
+         no Gazebo client and no RViz (the upstream file points RViz at an
+         author-specific config path). Everything else is unchanged. -->
+    <arg name="wname" default="earth"/>
+    <arg name="rname" default="go2"/>
+    <arg name="robot_path" value="(find $(arg rname)_description)"/>
+    <arg name="dollar" value="$"/>
+    <arg name="user_debug" default="false"/>
+    <!-- run_demo.py may pass a copy of the world with a coarser physics step -->
+    <arg name="world_file" default="$(find unitree_gazebo)/worlds/$(arg wname).world"/>
+
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+        <arg name="world_name" value="$(arg world_file)"/>
+        <arg name="debug" value="false"/>
+        <arg name="gui" value="false"/>
+        <arg name="paused" value="true"/>
+        <arg name="use_sim_time" value="true"/>
+        <arg name="headless" value="true"/>
+        <!-- publish /clock up to 1 kHz (default 100 Hz) so the sim-time controller
+             clock (docker/patches/timeMarker.h) has 1 ms resolution -->
+        <arg name="use_clock_frequency" value="true"/>
+        <arg name="pub_clock_frequency" value="1000"/>
+    </include>
+
+    <param name="robot_description"
+           command="$(find xacro)/xacro --inorder '$(arg dollar)$(arg robot_path)/xacro/robot.xacro'
+           DEBUG:=$(arg user_debug)"/>
+
+    <node pkg="gazebo_ros" type="spawn_model" name="urdf_spawner" respawn="false" output="screen"
+          args="-urdf -z 0.6 -model $(arg rname)_gazebo -param robot_description -unpause"/>
+
+    <rosparam file="$(arg dollar)$(arg robot_path)/config/robot_control.yaml" command="load"/>
+
+    <node pkg="controller_manager" type="spawner" name="controller_spawner" respawn="false"
+          output="screen" ns="/$(arg rname)_gazebo" args="joint_state_controller
+          FL_hip_controller FL_thigh_controller FL_calf_controller
+          FR_hip_controller FR_thigh_controller FR_calf_controller
+          RL_hip_controller RL_thigh_controller RL_calf_controller
+          RR_hip_controller RR_thigh_controller RR_calf_controller "/>
+
+    <node pkg="robot_state_publisher" type="robot_state_publisher" name="robot_state_publisher"
+          respawn="false" output="screen">
+        <remap from="/joint_states" to="/$(arg rname)_gazebo/joint_states"/>
+    </node>
+
+    <include file="$(find unitree_controller)/launch/set_ctrl.launch">
+        <arg name="rname" value="$(arg rname)"/>
+    </include>
+</launch>
